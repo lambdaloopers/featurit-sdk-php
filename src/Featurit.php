@@ -18,6 +18,7 @@ use Http\Client\Common\Plugin\BaseUriPlugin;
 use Http\Client\Common\Plugin\HeaderDefaultsPlugin;
 use Http\Discovery\Psr17FactoryDiscovery;
 use Http\Message\UriFactory;
+use Psr\Http\Message\UriFactoryInterface;
 use Psr\SimpleCache\CacheInterface;
 
 class Featurit
@@ -33,6 +34,7 @@ class Featurit
 
     private FeaturitUserContextProvider $featuritUserContextProvider;
     private ClientBuilder $clientBuilder;
+    private UriFactory|UriFactoryInterface $uriFactory;
     private CacheInterface $cache;
     private CacheInterface $analyticsCache;
     private CacheInterface $backupCache;
@@ -178,9 +180,26 @@ class Featurit
         return $this->cacheTtlMinutes;
     }
 
+    /**
+     * Client for FeaturIT (the tenant URL). Analytics and tracking always use it, and the flags
+     * use it when there is no API URL or the API URL fails.
+     */
     public function getHttpClient(): HttpMethodsClientInterface
     {
-        return $this->clientBuilder->getHttpClient();
+        return $this->createHttpClient($this->getFeaturitApiUrl());
+    }
+
+    /**
+     * Client for the configured API URL (e.g. a relay proxy), or null when there is none.
+     * Only the flags use it.
+     */
+    public function getApiUrlHttpClient(): ?HttpMethodsClientInterface
+    {
+        if (is_null($this->apiUrl)) {
+            return null;
+        }
+
+        return $this->createHttpClient($this->apiUrl);
     }
 
     public function getFeatureSegmentationService(): FeatureSegmentationService
@@ -258,13 +277,7 @@ class Featurit
     private function setHttpClientBuilder(?ClientBuilder $clientBuilder, ?UriFactory $uriFactory): void
     {
         $this->clientBuilder = $clientBuilder ?: new ClientBuilder();
-        $uriFactory = $uriFactory ?: Psr17FactoryDiscovery::findUriFactory();
-
-        $this->clientBuilder->addPlugin(
-            new BaseUriPlugin(
-                $uriFactory->createUri("{$this->getApiBaseUrl()}/{$this->apiKey}")
-            )
-        );
+        $this->uriFactory = $uriFactory ?: Psr17FactoryDiscovery::findUriFactory();
 
         $this->clientBuilder->addPlugin(
             new HeaderDefaultsPlugin(
@@ -278,13 +291,22 @@ class Featurit
     }
 
     /**
-     * Base URL of the API, without the API key.
-     * Uses the configured API URL (e.g. a relay proxy) when there is one,
-     * otherwise the FeaturIT tenant URL.
+     * @param string $apiBaseUrl base URL of the API, without the API key.
      */
-    private function getApiBaseUrl(): string
+    private function createHttpClient(string $apiBaseUrl): HttpMethodsClientInterface
     {
-        return $this->apiUrl ?? "https://{$this->tenantIdentifier}.featurit.com/api/v1";
+        $clientBuilder = clone $this->clientBuilder;
+        $clientBuilder->addPlugin(new BaseUriPlugin($this->uriFactory->createUri("{$apiBaseUrl}/{$this->apiKey}")));
+
+        return $clientBuilder->getHttpClient();
+    }
+
+    /**
+     * FeaturIT URL of the tenant, without the API key.
+     */
+    private function getFeaturitApiUrl(): string
+    {
+        return "https://{$this->tenantIdentifier}.featurit.com/api/v1";
     }
 
     /**

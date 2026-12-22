@@ -106,9 +106,33 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
         $this->loadDefinitions();
     }
 
-    private function loadDefinitions(): array
+    public function test_returns_the_raw_payload_of_the_api_url(): void
     {
-        $featureFlags = new class($this->featurit()) extends FeatureFlags {
+        $this->httpClient->addResponse($this->apiResponse(200, ["data" => self::DEFINITIONS]));
+
+        $this->assertSame(self::DEFINITIONS, $this->loadDefinitions("https://relay.example.com/api/v1"));
+
+        $this->assertSame("relay.example.com", $this->httpClient->getLastRequest()->getUri()->getHost());
+    }
+
+    public function test_returns_the_raw_payload_of_featurit_when_the_api_url_fails(): void
+    {
+        $this->httpClient->addResponse($this->apiResponse(503, []));
+        $this->httpClient->addResponse($this->apiResponse(200, ["data" => self::DEFINITIONS]));
+
+        $this->assertSame(self::DEFINITIONS, $this->loadDefinitions("https://relay.example.com/api/v1"));
+
+        $this->assertSame("tenant-name.featurit.com", $this->httpClient->getLastRequest()->getUri()->getHost());
+    }
+
+    public function test_returns_an_empty_array_when_the_cache_rejects_the_key(): void
+    {
+        $this->assertSame([], $this->loadDefinitions(null, "key:with:reserved:characters"));
+    }
+
+    private function loadDefinitions(?string $apiUrl = null, string $apiKey = self::API_KEY): array
+    {
+        $featureFlags = new class($this->featurit($apiUrl, $apiKey)) extends FeatureFlags {
             public function definitions(): array
             {
                 return $this->loadDefinitions();
@@ -118,11 +142,12 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
         return $featureFlags->definitions();
     }
 
-    private function featurit(): Featurit
+    private function featurit(?string $apiUrl, string $apiKey): Featurit
     {
         return (new FeaturitBuilder())
             ->setTenantIdentifier(self::TENANT_IDENTIFIER)
-            ->setApiKey(self::API_KEY)
+            ->setApiKey($apiKey)
+            ->setApiUrl($apiUrl)
             ->setCache($this->cache)
             ->setCacheTtlMinutes(5)
             ->setHttpClientBuilder(new ClientBuilder($this->httpClient))

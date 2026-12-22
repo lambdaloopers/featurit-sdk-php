@@ -41,9 +41,11 @@ class FeaturitBuilder
     }
 
     /**
-     * Optional. Base URL of the API the SDK talks to, including the API version path
+     * Optional. Base URL the SDK asks for the flags, including the API version path
      * (e.g. a relay proxy: "https://relay.example.com/api/v1"). The API key is appended by the SDK.
-     * When omitted or empty, the default FeaturIT URL for the tenant is used.
+     * When it fails with a network error, a timeout or a 5xx, the SDK asks FeaturIT.
+     * Analytics and tracking always go to FeaturIT.
+     * When omitted or empty, the SDK asks FeaturIT only.
      *
      * @throws \InvalidArgumentException when the value is not an absolute http(s) URL with a host.
      */
