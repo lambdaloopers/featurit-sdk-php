@@ -16,10 +16,10 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Psr16Cache;
 
 /**
- * loadDefinitions() returns the flag definitions exactly as the API sends them, without
+ * getDefinitions() returns the flag definitions exactly as the API sends them, without
  * hydrating or evaluating them, so callers such as a relay proxy can reuse them.
  */
-class FeatureFlagsLoadDefinitionsTest extends TestCase
+class FeatureFlagsGetDefinitionsTest extends TestCase
 {
     const TENANT_IDENTIFIER = "tenant-name";
     const API_KEY = "e39e2919-13ca-4a14-1739-ecdf32d51dba";
@@ -61,7 +61,7 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
     {
         $this->httpClient->addResponse($this->apiResponse(200, ["data" => self::DEFINITIONS]));
 
-        $definitions = $this->loadDefinitions();
+        $definitions = $this->getDefinitions();
 
         $this->assertSame(self::DEFINITIONS, $definitions);
         $this->assertIsArray($definitions["Feat"]);
@@ -73,7 +73,7 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
     {
         $this->cache->set(self::CACHE_KEY, self::DEFINITIONS);
 
-        $definitions = $this->loadDefinitions();
+        $definitions = $this->getDefinitions();
 
         $this->assertSame(self::DEFINITIONS, $definitions);
         $this->assertCount(0, $this->httpClient->getRequests());
@@ -84,7 +84,7 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
         $this->cache->set(self::BACKUP_CACHE_KEY, self::DEFINITIONS);
         $this->httpClient->addResponse($this->apiResponse(500, []));
 
-        $definitions = $this->loadDefinitions();
+        $definitions = $this->getDefinitions();
 
         $this->assertSame(self::DEFINITIONS, $definitions);
         $this->assertCount(1, $this->httpClient->getRequests());
@@ -94,7 +94,7 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
     {
         $this->httpClient->addResponse($this->apiResponse(500, []));
 
-        $this->assertSame([], $this->loadDefinitions());
+        $this->assertSame([], $this->getDefinitions());
     }
 
     public function test_throws_invalid_api_key_exception_when_the_api_returns_404(): void
@@ -103,14 +103,14 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
 
         $this->expectException(InvalidApiKeyException::class);
 
-        $this->loadDefinitions();
+        $this->getDefinitions();
     }
 
     public function test_returns_the_raw_payload_of_the_api_url(): void
     {
         $this->httpClient->addResponse($this->apiResponse(200, ["data" => self::DEFINITIONS]));
 
-        $this->assertSame(self::DEFINITIONS, $this->loadDefinitions("https://relay.example.com/api/v1"));
+        $this->assertSame(self::DEFINITIONS, $this->getDefinitions("https://relay.example.com/api/v1"));
 
         $this->assertSame("relay.example.com", $this->httpClient->getLastRequest()->getUri()->getHost());
     }
@@ -120,22 +120,22 @@ class FeatureFlagsLoadDefinitionsTest extends TestCase
         $this->httpClient->addResponse($this->apiResponse(503, []));
         $this->httpClient->addResponse($this->apiResponse(200, ["data" => self::DEFINITIONS]));
 
-        $this->assertSame(self::DEFINITIONS, $this->loadDefinitions("https://relay.example.com/api/v1"));
+        $this->assertSame(self::DEFINITIONS, $this->getDefinitions("https://relay.example.com/api/v1"));
 
         $this->assertSame("tenant-name.featurit.com", $this->httpClient->getLastRequest()->getUri()->getHost());
     }
 
     public function test_returns_an_empty_array_when_the_cache_rejects_the_key(): void
     {
-        $this->assertSame([], $this->loadDefinitions(null, "key:with:reserved:characters"));
+        $this->assertSame([], $this->getDefinitions(null, "key:with:reserved:characters"));
     }
 
-    private function loadDefinitions(?string $apiUrl = null, string $apiKey = self::API_KEY): array
+    private function getDefinitions(?string $apiUrl = null, string $apiKey = self::API_KEY): array
     {
         $featureFlags = new class($this->featurit($apiUrl, $apiKey)) extends FeatureFlags {
             public function definitions(): array
             {
-                return $this->loadDefinitions();
+                return $this->getDefinitions();
             }
         };
 

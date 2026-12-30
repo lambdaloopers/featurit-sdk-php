@@ -27,7 +27,7 @@ class FeatureFlags
     {
         $featuritUserContext = $this->featurit->getUserContext();
 
-        $featureFlagArrayResponse = $this->loadDefinitions();
+        $featureFlagArrayResponse = $this->getDefinitions();
         $featureFlags = (new FeatureFlagsHydrator())->hydrate($featureFlagArrayResponse);
 
         return $this->featurit->getFeatureSegmentationService()->execute(
@@ -39,7 +39,7 @@ class FeatureFlags
     /**
      * @throws InvalidApiKeyException
      */
-    protected function loadDefinitions(): array
+    protected function getDefinitions(): array
     {
         $cacheKey = "feature_flags_{$this->featurit->getApiKey()}";
         $backupCacheKey = "backup_$cacheKey";
