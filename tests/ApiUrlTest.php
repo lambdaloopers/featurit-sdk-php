@@ -484,6 +484,8 @@ class ApiUrlTest extends ApiTestCase
             'missing host' => ['https:///api/v1'],
             'missing slashes' => ['https:relay.example.com/api/v1'],
             'not http' => ['ftp://relay.example.com/api/v1'],
+            'query' => ['https://relay.example.com/api/v1?x=1'],
+            'fragment' => ['https://relay.example.com/api/v1#x'],
         ];
     }
 

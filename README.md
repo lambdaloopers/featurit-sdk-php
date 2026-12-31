@@ -171,15 +171,34 @@ $featurit = (new \Featurit\Client\FeaturitBuilder())
 
 - The SDK always asks the API URL first.
 - A network error, a timeout or a `5xx` from the API URL: the SDK asks FeaturIT.
-- A `404` from the API URL: the SDK throws `InvalidApiKeyException`, without asking FeaturIT.
-- Any other `4xx` from the API URL: the SDK uses the last flags it stored, without asking FeaturIT.
+- A `404` from the API URL: the SDK throws `InvalidApiKeyException`, without asking FeaturIT. Check the environment key, and that the URL includes the API version path.
+- A `3xx` or any other `4xx` from the API URL: the SDK uses the last flags it stored, without asking FeaturIT.
 - When the API URL is down, each refresh waits for the HTTP client timeout before asking FeaturIT.
 - Analytics and tracking always go to FeaturIT, never to the API URL.
 
 If the API URL is not set, or is an empty string, the SDK asks FeaturIT only.
 The tenant identifier is still required with an API URL: FeaturIT is the fallback, and analytics and tracking use it.
 
-The API URL must be an absolute `http` or `https` URL with a host; otherwise `setApiUrl()` throws an `InvalidArgumentException`.
+The API URL must be an absolute `http` or `https` URL with a host, without a query or a fragment; otherwise `setApiUrl()` throws an `InvalidArgumentException`.
+
+To limit how long the SDK waits for an answer, set a timeout in your HTTP client.
+For example, with `php-http/curl-client`:
+
+```
+$httpClient = new \Http\Client\Curl\Client(null, null, [
+    CURLOPT_TIMEOUT => 2, // Seconds. Choose the value that fits your application.
+]);
+
+$featurit = (new \Featurit\Client\FeaturitBuilder())
+    ->setTenantIdentifier('my-tenant-subdomain')
+    ->setApiKey('my-environment-key')
+    ->setApiUrl('https://relay.example.com/api/v1')
+    ->setHttpClientBuilder(new \Featurit\Client\HttpClient\ClientBuilder($httpClient))
+    ->build();
+```
+
+The timeout applies to every request of the SDK. Use an HTTPlug client or adapter,
+so that the SDK can ask FeaturIT when the API URL times out.
 
 ### Authors
 
