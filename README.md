@@ -152,6 +152,54 @@ FeaturitUserContext, if for some reason you want to send the data immediately, y
 $featurit->flush();
 ```
 
+### Custom API URL (Relay Proxy)
+
+By default the SDK gets the flags from `https://my-tenant-subdomain.featurit.com/api/v1`.
+If you run a relay proxy, the SDK can get the flags from it and fall back to FeaturIT when the relay fails.
+The URL must include the API version path; the SDK appends the environment key and the endpoint.
+
+```
+$featurit = (new \Featurit\Client\FeaturitBuilder())
+    ->setTenantIdentifier('my-tenant-subdomain')
+    ->setApiKey('my-environment-key')
+    ->setApiUrl('https://relay.example.com/api/v1')
+    ->build();
+
+// Flags: https://relay.example.com/api/v1/my-environment-key/feature-flags,
+// then FeaturIT if the relay fails.
+```
+
+- The SDK always asks the API URL first.
+- A network error, a timeout or a `5xx` from the API URL: the SDK asks FeaturIT.
+- A `404` from the API URL: the SDK throws `InvalidApiKeyException`, without asking FeaturIT. Check the environment key, and that the URL includes the API version path.
+- A `3xx` or any other `4xx` from the API URL: the SDK uses the last flags it stored, without asking FeaturIT.
+- When the API URL is down, each refresh waits for the HTTP client timeout before asking FeaturIT.
+- Analytics and tracking always go to FeaturIT, never to the API URL.
+
+If the API URL is not set, or is an empty string, the SDK asks FeaturIT only.
+The tenant identifier is still required with an API URL: FeaturIT is the fallback, and analytics and tracking use it.
+
+The API URL must be an absolute `http` or `https` URL with a host, without a query or a fragment; otherwise `setApiUrl()` throws an `InvalidArgumentException`.
+
+To limit how long the SDK waits for an answer, set a timeout in your HTTP client.
+For example, with `php-http/curl-client`:
+
+```
+$httpClient = new \Http\Client\Curl\Client(null, null, [
+    CURLOPT_TIMEOUT => 2, // Seconds. Choose the value that fits your application.
+]);
+
+$featurit = (new \Featurit\Client\FeaturitBuilder())
+    ->setTenantIdentifier('my-tenant-subdomain')
+    ->setApiKey('my-environment-key')
+    ->setApiUrl('https://relay.example.com/api/v1')
+    ->setHttpClientBuilder(new \Featurit\Client\HttpClient\ClientBuilder($httpClient))
+    ->build();
+```
+
+The timeout applies to every request of the SDK. Use an HTTPlug client or adapter,
+so that the SDK can ask FeaturIT when the API URL times out.
+
 ### Authors
 
 FeaturIT

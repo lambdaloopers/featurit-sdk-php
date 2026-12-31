@@ -18,12 +18,14 @@ use Http\Client\Common\Plugin\BaseUriPlugin;
 use Http\Client\Common\Plugin\HeaderDefaultsPlugin;
 use Http\Discovery\Psr17FactoryDiscovery;
 use Http\Message\UriFactory;
+use Psr\Http\Message\UriFactoryInterface;
 use Psr\SimpleCache\CacheInterface;
 
 class Featurit
 {
     private string $tenantIdentifier;
     private string $apiKey;
+    private ?string $apiUrl;
 
     private bool $isAnalyticsEnabled;
     private bool $isEventTrackingEnabled;
@@ -32,6 +34,7 @@ class Featurit
 
     private FeaturitUserContextProvider $featuritUserContextProvider;
     private ClientBuilder $clientBuilder;
+    private UriFactory|UriFactoryInterface $uriFactory;
     private CacheInterface $cache;
     private CacheInterface $analyticsCache;
     private CacheInterface $backupCache;
@@ -52,10 +55,12 @@ class Featurit
         bool                        $enableAnalytics = false,
         int                         $sendAnalyticsIntervalMinutes = FeaturitBuilder::DEFAULT_SEND_ANALYTICS_INTERVAL_MINUTES,
         bool                        $enableEventTracking = false,
+        ?string                     $apiUrl = null,
     )
     {
         $this->tenantIdentifier = $tenantIdentifier;
         $this->apiKey = $apiKey;
+        $this->apiUrl = self::normalizeApiUrl($apiUrl);
 
         $this->localCacheFactory = new LocalCacheFactory();
 
@@ -175,9 +180,26 @@ class Featurit
         return $this->cacheTtlMinutes;
     }
 
+    /**
+     * Client for FeaturIT (the tenant URL). Analytics and tracking always use it, and the flags
+     * use it when there is no API URL or the API URL fails.
+     */
     public function getHttpClient(): HttpMethodsClientInterface
     {
-        return $this->clientBuilder->getHttpClient();
+        return $this->createHttpClient($this->getFeaturitApiUrl());
+    }
+
+    /**
+     * Client for the configured API URL (e.g. a relay proxy), or null when there is none.
+     * Only the flags use it.
+     */
+    public function getApiUrlHttpClient(): ?HttpMethodsClientInterface
+    {
+        if (is_null($this->apiUrl)) {
+            return null;
+        }
+
+        return $this->createHttpClient($this->apiUrl);
     }
 
     public function getFeatureSegmentationService(): FeatureSegmentationService
@@ -255,13 +277,7 @@ class Featurit
     private function setHttpClientBuilder(?ClientBuilder $clientBuilder, ?UriFactory $uriFactory): void
     {
         $this->clientBuilder = $clientBuilder ?: new ClientBuilder();
-        $uriFactory = $uriFactory ?: Psr17FactoryDiscovery::findUriFactory();
-
-        $this->clientBuilder->addPlugin(
-            new BaseUriPlugin(
-                $uriFactory->createUri("https://{$this->tenantIdentifier}.featurit.com/api/v1/{$this->apiKey}")
-            )
-        );
+        $this->uriFactory = $uriFactory ?: Psr17FactoryDiscovery::findUriFactory();
 
         $this->clientBuilder->addPlugin(
             new HeaderDefaultsPlugin(
@@ -272,6 +288,60 @@ class Featurit
                 ]
             )
         );
+    }
+
+    /**
+     * @param string $apiBaseUrl base URL of the API, without the API key.
+     */
+    private function createHttpClient(string $apiBaseUrl): HttpMethodsClientInterface
+    {
+        $clientBuilder = clone $this->clientBuilder;
+        $clientBuilder->addPlugin(new BaseUriPlugin($this->uriFactory->createUri("{$apiBaseUrl}/{$this->apiKey}")));
+
+        return $clientBuilder->getHttpClient();
+    }
+
+    /**
+     * FeaturIT URL of the tenant, without the API key.
+     */
+    private function getFeaturitApiUrl(): string
+    {
+        return "https://{$this->tenantIdentifier}.featurit.com/api/v1";
+    }
+
+    /**
+     * Trims whitespace and trailing slashes. An empty value means "not configured".
+     *
+     * @throws \InvalidArgumentException when the value is not an absolute http(s) URL with a host,
+     * or has a query or a fragment, so a misconfigured URL fails when the client is built instead
+     * of looking like an outage.
+     */
+    public static function normalizeApiUrl(?string $apiUrl): ?string
+    {
+        if (is_null($apiUrl)) {
+            return null;
+        }
+
+        $apiUrl = rtrim(trim($apiUrl), '/');
+
+        if ($apiUrl === '') {
+            return null;
+        }
+
+        $parts = parse_url($apiUrl);
+        $isValid = $parts !== false
+            && in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+            && ($parts['host'] ?? '') !== ''
+            && !isset($parts['query'])
+            && !isset($parts['fragment']);
+
+        if (!$isValid) {
+            throw new \InvalidArgumentException(
+                'The API URL must be an absolute http or https URL without a query or a fragment, e.g. "https://relay.example.com/api/v1".'
+            );
+        }
+
+        return $apiUrl;
     }
 
     /**

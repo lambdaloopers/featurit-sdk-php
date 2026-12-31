@@ -77,4 +77,14 @@ class FeaturitBuilderTest extends TestCase
             ->setTenantIdentifier(self::TENANT_IDENTIFIER)
             ->build();
     }
+
+    public function test_featurit_builder_fails_when_no_tenant_identifier_is_given(): void
+    {
+        $this->expectException(Exception::class);
+
+        (new FeaturitBuilder())
+            ->setApiKey(self::VALID_API_KEY)
+            ->setApiUrl("https://relay.example.com/api/v1")
+            ->build();
+    }
 }

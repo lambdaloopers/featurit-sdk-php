@@ -8,6 +8,7 @@ use Featurit\Client\HttpClient\Exceptions\UnknownServerException;
 use Featurit\Client\HttpClient\Message\ResponseMediator;
 use Featurit\Client\Modules\Segmentation\ConstantCollections\BaseVersions;
 use Featurit\Client\Modules\Segmentation\Services\Hydrators\FeatureFlagsHydrator;
+use Psr\Http\Message\ResponseInterface;
 use Psr\SimpleCache\InvalidArgumentException;
 
 class FeatureFlags
@@ -26,6 +27,20 @@ class FeatureFlags
     {
         $featuritUserContext = $this->featurit->getUserContext();
 
+        $featureFlagArrayResponse = $this->getDefinitions();
+        $featureFlags = (new FeatureFlagsHydrator())->hydrate($featureFlagArrayResponse);
+
+        return $this->featurit->getFeatureSegmentationService()->execute(
+            $featureFlags,
+            $featuritUserContext
+        );
+    }
+
+    /**
+     * @throws InvalidApiKeyException
+     */
+    protected function getDefinitions(): array
+    {
         $cacheKey = "feature_flags_{$this->featurit->getApiKey()}";
         $backupCacheKey = "backup_$cacheKey";
 
@@ -33,35 +48,16 @@ class FeatureFlags
             if ($this->featurit->getCache()->has($cacheKey)) {
                 $featureFlagArrayResponse = $this->featurit->getCache()->get($cacheKey);
 
-                $featureFlags = (new FeatureFlagsHydrator())->hydrate($featureFlagArrayResponse);
-
-                return $this->featurit->getFeatureSegmentationService()->execute(
-                    $featureFlags,
-                    $featuritUserContext
-                );
+                return $featureFlagArrayResponse;
             }
 
-            $featureFlagsApiResponse = $this->featurit->getHttpClient()
-                ->get("/feature-flags");
-
-            if ($featureFlagsApiResponse->getStatusCode() == 404) {
-                throw new InvalidApiKeyException("Invalid API Key");
-            } else if ($featureFlagsApiResponse->getStatusCode() != 200) {
-                throw new UnknownServerException("Something went wrong");
-            }
-
-            $featureFlagArrayResponse = ResponseMediator::getContent($featureFlagsApiResponse);
+            $featureFlagArrayResponse = $this->requestDefinitions();
 
             $ttlSeconds = $this->featurit->getCacheTtlMinutes() * 60;
             $this->featurit->getCache()->set($cacheKey, $featureFlagArrayResponse, $ttlSeconds);
             $this->featurit->getBackupCache()->set($backupCacheKey, $featureFlagArrayResponse);
 
-            $featureFlags = (new FeatureFlagsHydrator())->hydrate($featureFlagArrayResponse);
-
-            return $this->featurit->getFeatureSegmentationService()->execute(
-                $featureFlags,
-                $featuritUserContext
-            );
+            return $featureFlagArrayResponse;
 
         } catch (\Http\Client\Exception|UnknownServerException $exception) {
 
@@ -71,12 +67,7 @@ class FeatureFlags
                 }
 
                 $featureFlagArrayResponse = $this->featurit->getBackupCache()->get($backupCacheKey);
-                $featureFlags = (new FeatureFlagsHydrator())->hydrate($featureFlagArrayResponse);
-
-                return $this->featurit->getFeatureSegmentationService()->execute(
-                    $featureFlags,
-                    $featuritUserContext
-                );
+                return $featureFlagArrayResponse;
             } catch (InvalidArgumentException $exception) {
 
                 // This should never happen as we control the cache key name.
@@ -87,6 +78,49 @@ class FeatureFlags
             // This should never happen as we control the cache key name.
             return [];
         }
+    }
+
+    /**
+     * Asks the API URL (e.g. a relay proxy) for the definitions when there is one. When it fails
+     * with a network error, a timeout or a 5xx, asks FeaturIT. Any other answer from the API URL
+     * is used as if it came from FeaturIT.
+     *
+     * @throws InvalidApiKeyException on a 404
+     * @throws UnknownServerException on any other answer than 200
+     * @throws \Http\Client\Exception when FeaturIT cannot be reached
+     */
+    private function requestDefinitions(): array
+    {
+        $apiUrlHttpClient = $this->featurit->getApiUrlHttpClient();
+
+        if (!is_null($apiUrlHttpClient)) {
+            try {
+                $apiUrlResponse = $apiUrlHttpClient->get("/feature-flags");
+
+                if ($apiUrlResponse->getStatusCode() < 500) {
+                    return $this->readDefinitions($apiUrlResponse);
+                }
+            } catch (\Http\Client\Exception $exception) {
+                // The API URL cannot be reached: ask FeaturIT.
+            }
+        }
+
+        return $this->readDefinitions($this->featurit->getHttpClient()->get("/feature-flags"));
+    }
+
+    /**
+     * @throws InvalidApiKeyException on a 404
+     * @throws UnknownServerException on any other answer than 200
+     */
+    private function readDefinitions(ResponseInterface $featureFlagsApiResponse): array
+    {
+        if ($featureFlagsApiResponse->getStatusCode() == 404) {
+            throw new InvalidApiKeyException("Invalid API Key");
+        } else if ($featureFlagsApiResponse->getStatusCode() != 200) {
+            throw new UnknownServerException("Something went wrong");
+        }
+
+        return ResponseMediator::getContent($featureFlagsApiResponse);
     }
 
     /**
